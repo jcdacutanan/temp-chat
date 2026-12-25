@@ -1,0 +1,1 @@
+{"name":"temp-rooms","private":true,"type":"module","scripts":{"test":"node test/run.mjs"},"devDependencies":{"@supabase/supabase-js":"^2.121.0","pg":"^8.23.1","qrcode-generator":"^2.0.4"}}

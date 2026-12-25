@@ -1,1 +1,12 @@
-# temp-chat
+# Temp Rooms
+
+Temporary chat rooms: create a room, share its link, swap messages and files. At most 3 rooms are open at once, with 300 MB each. A room closes after an hour without activity, or after 24 hours.
+
+- `docs/`: the website (static, served by GitHub Pages)
+- `supabase/schema.sql`: tables, access rules and limits (change limits in the `settings` table; the 25 MB file cap is also set on the storage bucket)
+- `supabase/functions/cleanup`: deletes expired rooms and files; `cron.sql` runs it every 10 minutes
+- `test/`: `npm test`, with `PGHOST`, `PGPORT` and `PGUSER` pointing to a local Postgres and Playwright installed
+
+Setup: run `schema.sql`, turn on anonymous sign-ins, deploy `cleanup` without JWT verification, run `cron.sql`
+with the project ref filled in, then put the project URL and publishable key in `docs/config.js`.
+Reports from users land in the `reports` table.
