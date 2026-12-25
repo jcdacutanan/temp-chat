@@ -273,7 +273,7 @@ const link = () => location.origin + location.pathname + "#" + R.code;
 function share() { const q = qrcode(0, "M"); q.addData(link()); q.make(); $("qr").innerHTML = q.createSvgTag({ scalable: true, margin: 0 }); $("d-code").textContent = R.code; $("native").hidden = !navigator.share; $("d-share").showModal(); }
 $("b-share").onclick = share;
 $("copy").onclick = () => navigator.clipboard.writeText(link()).then(() => toast("Link copied."), () => toast(link()));
-$("native").onclick = () => navigator.share({ title: "Temp Rooms", url: link() }).catch(() => {});
+$("native").onclick = () => navigator.share({ title: "Temp Chat", url: link() }).catch(() => {});
 $("b-people").onclick = () => { if (R?.state) { people(); $("d-people").showModal(); } };
 $("end").onclick = async () => { const room = R; if (!await ask("End this room?", "All messages and files are deleted for everyone.", "End room")) return; try { await rpc("end_room", { p_room: room.id }); sweep(); over("Room ended", "Its messages and files are being deleted."); } catch (e) { toast(e.message); } };
 addEventListener("hashchange", route); addEventListener("popstate", route);

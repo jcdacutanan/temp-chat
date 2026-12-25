@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<title>Temp Rooms</title>
+<title>Temp Chat</title>
 <meta name="description" content="Open a room, share the link, chat and swap files. Everything is deleted when the room closes.">
 <meta name="theme-color" content="#ffd43b">
 <meta name="referrer" content="no-referrer">
@@ -15,7 +15,7 @@
 <main id="home" hidden>
   <header class="hero">
     <svg class="tag" viewBox="0 0 220 300" aria-hidden="true"><g transform="rotate(9 110 40)"><circle cx="110" cy="34" r="26" fill="none" stroke="#1b1a17" stroke-width="7"/><path d="M110 56 188 108v150a22 22 0 0 1-22 22H54a22 22 0 0 1-22-22V108z" fill="#e5383b"/><circle cx="110" cy="92" r="11" fill="#ffd43b"/><text x="110" y="196" text-anchor="middle" font-size="68" font-weight="800" fill="#fff">24</text><text x="110" y="230" text-anchor="middle" font-size="24" font-weight="600" fill="#fff">hours</text></g></svg>
-    <div><h1>Temp Rooms</h1><p>Open a room, share the link, and chat or swap files. No account needed. Rooms close after an hour of quiet, or 24 hours at most, and everything in them is deleted.</p></div>
+    <div><h1>Temp Chat</h1><p>Open a room, share the link, and chat or swap files. No account needed. Rooms close after an hour of quiet, or 24 hours at most, and everything in them is deleted.</p></div>
   </header>
   <div id="slots" role="status" hidden><p id="sl-text"></p><div class="pips" id="sl-pips" aria-hidden="true"></div><div id="sl-mine"></div></div>
   <div class="forms">
@@ -61,6 +61,6 @@
 <dialog id="d-people"><h2>People</h2><ul id="plist"></ul><button id="end" class="danger">End room for everyone</button><form method="dialog"><button class="plain">Close</button></form></dialog>
 <dialog id="d-ask"><h2 id="a-title"></h2><p id="a-text"></p><input id="a-input" maxlength="500" aria-label="Reason"><div class="row"><button id="a-yes" class="danger"></button><button id="a-no">Cancel</button></div></dialog>
 <div id="toast" role="status"></div>
-<noscript>Temp Rooms needs JavaScript.</noscript>
+<noscript>Temp Chat needs JavaScript.</noscript>
 <script src="vendor/supabase.js"></script><script src="vendor/qrcode.js"></script><script src="config.js"></script><script src="app.js"></script>
 </body></html>

@@ -1,10 +1,10 @@
 // Usage: node test/run.mjs [db|web] (default: both, side by side).
-// Needs a local Postgres reachable through PG* env vars; recreates the databases temprooms_db and temprooms_web.
+// Needs a local Postgres reachable through PG* env vars; recreates the databases tempchat_db and tempchat_web.
 import assert from "node:assert/strict"; import fs from "node:fs"; import { createRequire } from "node:module"; import { spawn } from "node:child_process"; import pg from "pg"; import { start } from "./server.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const part = process.argv[2];
 if (!part) { const codes = await Promise.all(["db", "web"].map(p => new Promise(r => spawn(process.execPath, [process.argv[1], p], { stdio: "inherit" }).on("exit", r)))); process.exit(codes.some(Boolean) ? 1 : 0); }
-const DB = "temprooms_" + part, PORT = part === "db" ? 8123 : 8124;
+const DB = "tempchat_" + part, PORT = part === "db" ? 8123 : 8124;
 const a = new pg.Client({ database: "postgres" }); await a.connect(); await a.query(`drop database if exists ${DB} with (force)`); await a.query("create database " + DB); await a.end();
 const c = new pg.Client({ database: DB }); await c.connect(); await c.query(fs.readFileSync("test/stubs.sql", "utf8")); await c.query(fs.readFileSync("supabase/schema.sql", "utf8"));
 const S = await start(PORT, { database: DB }), MB = 1048576; let n = 0; const ok = t => console.log(part, "ok", ++n, t);

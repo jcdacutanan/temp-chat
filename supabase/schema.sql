@@ -1,4 +1,4 @@
--- Temp Rooms: run once in a new Supabase project (SQL editor or Management API).
+-- Temp Chat: run once in a new Supabase project (SQL editor or Management API).
 -- Clients touch no table directly except a narrow, RLS-guarded read of rooms (for
 -- realtime pokes). Everything else goes through the functions below.
 create extension if not exists pgcrypto with schema extensions;

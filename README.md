@@ -1,4 +1,4 @@
-# Temp Rooms
+# Temp Chat
 
 Temporary chat rooms: create a room, share its link, swap messages and files. At most 3 rooms are open at once, with 300 MB each. A room closes after an hour without activity, or after 24 hours.
 

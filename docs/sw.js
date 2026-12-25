@@ -1,5 +1,5 @@
 // Network first, so updates arrive at once; the cache only lets the app shell open offline.
-const C = "temp-rooms-2";
+const C = "temp-chat-1";
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(clients.claim()));
 self.addEventListener("fetch", e => {
