@@ -22,6 +22,7 @@ label{display:grid;gap:4px;font-weight:600}input{width:100%;font-weight:400}.not
 .bub{background:var(--soft);border-radius:14px;padding:9px 13px;white-space:pre-wrap;overflow-wrap:anywhere}.mine .bub{background:var(--key);color:#1b1a17}.bub.gone{color:var(--dim);background:none;border:1px dashed var(--line)}.bub a{color:inherit}
 .fil{display:flex;gap:12px;align-items:center;white-space:normal}.fil b{display:block;overflow-wrap:anywhere}.fil small{font-size:13px}.fil button{background:none;border-color:currentColor;flex:none}.bub img{display:block;max-width:100%;max-height:320px;border-radius:8px;margin-bottom:8px}
 .empty{margin:auto;color:var(--dim);text-align:center;align-self:center!important}
+#bell{display:flex;gap:8px;align-items:center;padding:8px 8px 8px 16px;border-bottom:1px solid var(--line);font-size:14px}#bell p{flex:1}#bell button{flex:none}#ios{max-width:900px;margin:auto;padding:20px 20px 0}
 #jump{position:absolute;bottom:84px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg)}
 #ups{padding:0 12px}.up{display:flex;gap:10px;align-items:center;font-size:14px;padding:4px 0}.up span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.up progress{width:90px;accent-color:var(--red)}
 #send{display:flex;gap:8px;align-items:end;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}#text{flex:1;resize:none;max-height:140px}#send button{flex:none}#attach{padding:8px 11px}#attach svg{display:block}.drop #log{outline:3px dashed var(--red);outline-offset:-8px}

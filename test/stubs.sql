@@ -10,6 +10,8 @@ create table storage.objects(id uuid primary key default gen_random_uuid(), buck
 alter table storage.objects enable row level security;
 grant all on storage.objects to anon, authenticated, service_role;
 create publication supabase_realtime;
+create schema net; create table net.calls(url text, body jsonb);
+create function net.http_post(url text, body jsonb) returns bigint language sql as $$ insert into net.calls values(url, body); select 1::bigint $$;
 -- Supabase's usual permissive defaults, so the schema has to lock itself down.
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;

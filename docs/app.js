@@ -105,6 +105,7 @@ function enter(id, code) {
       .subscribe(s => { room.live = s === "SUBSCRIBED"; if (R === room) sync(room); });
   });
   room.clock = setInterval(info, 15000);
+  bell(); if (pushOn()) subscribe(room).catch(() => {});
 }
 
 async function sync(room) {
@@ -212,6 +213,50 @@ function people() {
   $("end").hidden = !R.state.is_owner;
 }
 
+// ---------- notifications ----------
+// One switch per device: once on, every room opened here is covered.
+const iphone = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const installed = matchMedia("(display-mode:standalone)").matches || navigator.standalone === true;
+const canPush = isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const pushOn = () => canPush && Notification.permission === "granted" && store.get("push") === "on";
+$("ios").hidden = !(iphone && !installed);
+function bell() {
+  $("bell").hidden = !canPush || pushOn() || Notification.permission === "denied" || !!store.get("push");
+  $("bell-text").textContent = "Get a notification when someone posts?";
+  $("notify").hidden = !canPush; $("notify").textContent = pushOn() ? "Turn off notifications" : "Turn on notifications";
+}
+async function subscribe(room) {
+  const reg = await navigator.serviceWorker.ready;
+  let s = await reg.pushManager.getSubscription();
+  if (!s) {
+    const r = await fetch(cfg.url + "/functions/v1/push"); if (!r.ok) throw new Error("Couldn't turn on notifications. Try again.");
+    const { key } = await r.json();
+    try { s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)) }); }
+    catch { throw new Error("This browser couldn't turn on notifications."); }
+  }
+  const { endpoint, keys } = s.toJSON();
+  await rpc("save_push", { p_room: room.id, p_endpoint: endpoint, p_p256dh: keys.p256dh, p_auth: keys.auth });
+}
+async function turnOn() {
+  const room = R, p = await Notification.requestPermission();
+  if (p === "denied") { bell(); return toast("Notifications are blocked. Allow them for this site in your browser or phone settings."); }
+  if (p !== "granted" || !room) return;
+  await subscribe(room); store.set("push", "on"); bell(); toast("Notifications are on.");
+}
+async function turnOff() {
+  store.set("push", "off"); bell();
+  const s = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+  if (s) { await rpc("remove_push", { p_endpoint: s.endpoint }).catch(() => {}); await s.unsubscribe(); }
+  toast("Notifications are off.");
+}
+$("bell-on").onclick = () => turnOn().catch(e => toast(e.message));
+$("bell-no").onclick = () => { store.set("push", "off"); bell(); };
+$("notify").onclick = () => (pushOn() ? turnOff() : turnOn()).catch(e => toast(e.message));
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => {
+  if (e.data.watching) e.ports[0].postMessage(!document.hidden && R?.code === e.data.watching);
+  else if (e.data.open) location.hash = e.data.open;
+});
+
 // ---------- uploads ----------
 async function upload(files) {
   const room = R; if (!room?.state) return;
@@ -279,7 +324,7 @@ $("end").onclick = async () => { const room = R; if (!await ask("End this room?"
 addEventListener("hashchange", route); addEventListener("popstate", route);
 document.addEventListener("visibilitychange", () => { if (document.hidden) return; R ? sync(R) : slots(); });
 $("c-nick").value = store.get("nick") || "";
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
+if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("sw.js");
 if (!ready) toast("This copy isn't connected to a server yet.");
 route();
 }
