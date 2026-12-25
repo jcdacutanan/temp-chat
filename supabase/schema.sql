@@ -11,7 +11,7 @@ create table public.settings (
   file_bytes bigint not null default 26214400,    -- 25 MB per file
   total_bytes bigint not null default 996147200,  -- 950 MB overall (free tier is 1 GB)
   room_life interval not null default '24 hours', -- the longest a room can last
-  room_idle interval not null default '1 hour',   -- closes sooner after this long without activity
+  room_idle interval not null default '5 minutes', -- closes sooner after this long without activity
   rooms_per_person int not null default 1,
   people_per_room int not null default 100,
   messages_per_room int not null default 3000
@@ -41,10 +41,11 @@ create table public.members (
   user_id uuid not null,
   nickname text not null check (char_length(nickname) between 1 and 30),
   kicked boolean not null default false,
+  left_at timestamptz,
   joined_at timestamptz not null default now(),
   unique (room_id, user_id)
 );
-create unique index members_nick on public.members (room_id, lower(nickname)) where not kicked;
+create unique index members_nick on public.members (room_id, lower(nickname)) where not kicked and left_at is null;
 create table public.files (
   id uuid primary key default gen_random_uuid(),
   room_id uuid not null references public.rooms,
@@ -92,7 +93,7 @@ revoke all on public.settings, public.rooms, public.room_secrets, public.members
 create function public.is_member(r uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.members
-    where room_id = r and user_id = (select auth.uid()) and not kicked)
+    where room_id = r and user_id = (select auth.uid()) and not kicked and left_at is null)
 $$;
 
 create function public.can_upload(path text) returns boolean
@@ -135,7 +136,7 @@ language plpgsql stable security definer set search_path = '' as $$
 declare m public.members;
 begin
   select mm.* into m from public.members mm join public.rooms rr on rr.id = mm.room_id
-    where mm.room_id = r and mm.user_id = auth.uid() and not mm.kicked
+    where mm.room_id = r and mm.user_id = auth.uid() and not mm.kicked and mm.left_at is null
       and rr.closed_at is null and rr.expires_at > now();
   if m.id is null then raise exception 'You are not in this room, or it has ended.'; end if;
   return m;
@@ -188,7 +189,7 @@ language sql stable security definer set search_path = '' as $$
   select jsonb_build_object('max', s.open_rooms, 'room_bytes', s.room_bytes, 'now', now(),
     'open', (select count(*) from public.rooms where closed_at is null and expires_at > now()),
     'next_free', (select min(expires_at) from public.rooms where closed_at is null and expires_at > now()),
-    'mine', coalesce((select jsonb_agg(jsonb_build_object('code', r.code, 'name', r.name) order by r.created_at)
+    'mine', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'code', r.code, 'name', r.name, 'owner', r.owner = auth.uid()) order by r.created_at)
       from public.rooms r where r.closed_at is null and r.expires_at > now() and public.is_member(r.id)), '[]'))
   from public.settings s
 $$;
@@ -203,7 +204,7 @@ begin
   if r.id is null then return jsonb_build_object('error', 'gone'); end if;
   select * into m from public.members where room_id = r.id and user_id = u;
   if m.kicked then return jsonb_build_object('error', 'kicked'); end if;
-  if m.id is not null then return jsonb_build_object('room_id', r.id); end if;
+  if m.id is not null and m.left_at is null then return jsonb_build_object('room_id', r.id); end if;
   select * into x from public.room_secrets where room_id = r.id for update;
   if p_nickname is null then
     return jsonb_build_object('error', 'need_info', 'name', r.name, 'needs_password', x.pass_hash is not null);
@@ -219,11 +220,12 @@ begin
     end if;
   end if;
   select * into s from public.settings;
-  if (select count(*) from public.members where room_id = r.id and not kicked) >= s.people_per_room
+  if (select count(*) from public.members where room_id = r.id and not kicked and left_at is null) >= s.people_per_room
     then return jsonb_build_object('error', 'full'); end if;
-  if exists (select 1 from public.members where room_id = r.id and not kicked and lower(nickname) = lower(trim(p_nickname)))
+  if exists (select 1 from public.members where room_id = r.id and not kicked and left_at is null and lower(nickname) = lower(trim(p_nickname)))
     then return jsonb_build_object('error', 'name_taken'); end if;
-  insert into public.members (room_id, user_id, nickname) values (r.id, u, trim(p_nickname));
+  insert into public.members (room_id, user_id, nickname) values (r.id, u, trim(p_nickname))
+    on conflict (room_id, user_id) do update set nickname = excluded.nickname, left_at = null; -- coming back
   perform public.bump(r.id);
   return jsonb_build_object('room_id', r.id);
 end $$;
@@ -234,14 +236,14 @@ declare r public.rooms; m public.members; s public.settings;
 begin
   select * into r from public.rooms where id = p_room;
   select * into m from public.members where room_id = p_room and user_id = auth.uid();
-  if r.id is null or m.id is null or r.closed_at is not null or r.expires_at <= now()
+  if r.id is null or m.id is null or m.left_at is not null or r.closed_at is not null or r.expires_at <= now()
     then return jsonb_build_object('status', 'gone'); end if;
   if m.kicked then return jsonb_build_object('status', 'kicked'); end if;
   select * into s from public.settings;
   return jsonb_build_object('status', 'ok', 'now', now(), 'me', m.id, 'is_owner', r.owner = m.user_id,
     'name', r.name, 'code', r.code, 'expires_at', r.expires_at, 'ends_at', r.ends_at, 'rev', r.rev,
     'used', public.room_used(r.id), 'limit', s.room_bytes, 'file_limit', s.file_bytes,
-    'members', (select jsonb_agg(jsonb_build_object('id', id, 'nickname', nickname, 'kicked', kicked,
+    'members', (select jsonb_agg(jsonb_build_object('id', id, 'nickname', nickname, 'kicked', kicked or left_at is not null,
         'owner', user_id = r.owner) order by joined_at) from public.members where room_id = r.id),
     'messages', coalesce((select jsonb_agg(to_jsonb(q) order by q.rev) from (
       select g.id, g.seq, g.rev, g.member_id, g.created_at, g.deleted,
@@ -306,6 +308,16 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
+-- Called every minute during a slow upload, so the room doesn't close underneath it.
+create function public.keep_upload(p_file uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare r uuid := (select room_id from public.files where id = p_file and user_id = auth.uid()
+  and status = 'pending' and created_at > now() - interval '1 hour');
+begin
+  if r is null then return; end if;
+  perform public.me_in(r); perform public.bump(r);
+end $$;
+
 create function public.cancel_upload(p_file uuid) returns void
 language plpgsql security definer set search_path = '' as $$
 declare r uuid;
@@ -361,6 +373,23 @@ begin
   if not found then raise exception 'Only the room creator can end it.'; end if;
 end $$;
 
+-- The last person out closes the room. If the creator leaves first, whoever joined earliest takes over.
+create function public.leave_room(p_room uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members; heir uuid;
+begin
+  perform 1 from public.rooms where id = p_room for update; -- two people leaving at once take turns
+  m := public.me_in(p_room);
+  update public.members set left_at = now() where id = m.id;
+  select user_id into heir from public.members where room_id = p_room and not kicked and left_at is null order by joined_at limit 1;
+  if heir is null then
+    update public.rooms set closed_at = now(), rev = rev + 1 where id = p_room;
+  else
+    update public.rooms set owner = heir, rev = rev + 1 where id = p_room and owner = m.user_id;
+    if not found then update public.rooms set rev = rev + 1 where id = p_room; end if;
+  end if;
+end $$;
+
 -- ---------- cleanup (service role only; called by the cleanup edge function) ----------
 create function public.purge_list() returns setof text
 language sql stable security definer set search_path = '' as $$
@@ -394,7 +423,7 @@ revoke execute on all functions in schema public from public, anon, authenticate
 grant execute on function public.is_member(uuid), public.can_upload(text), public.can_read_file(text),
   public.create_room(text,text,text), public.join_room(text,text,text), public.sync(uuid,bigint),
   public.send_message(uuid,text), public.start_upload(uuid,text,bigint,text), public.finish_upload(uuid,text),
-  public.cancel_upload(uuid), public.delete_message(uuid), public.kick_member(uuid),
+  public.cancel_upload(uuid), public.keep_upload(uuid), public.leave_room(uuid), public.delete_message(uuid), public.kick_member(uuid),
   public.report_message(uuid,text), public.end_room(uuid) to authenticated;
 grant execute on function public.room_status() to anon, authenticated;
 grant execute on function public.purge_list(), public.purge_done() to service_role;

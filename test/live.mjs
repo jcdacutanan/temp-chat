@@ -25,7 +25,7 @@ try {
   await A.screenshot({ path: "test/shots/live-a.png" }); await B.screenshot({ path: "test/shots/live-b.png" });
   await A.locator("li:has-text('notes.txt') button:text('Delete')").click(); await A.click("#a-yes"); await B.waitForSelector(".gone"); await A.waitForFunction(() => /^299/.test(document.getElementById("s-text").textContent)); ok("deleted file freed its space");
   await B.reload(); await B.waitForSelector("text=ping three"); ok("reload stays in the room");
-  await A.click("#b-people"); await A.click("#end"); await A.click("#a-yes"); await A.waitForSelector("text=Room ended"); made = false; await B.waitForSelector("text=This room has ended"); ok("ending the room closed it on both phones");
+  await A.click("#b-delete"); await A.click("#a-yes"); await A.waitForSelector("text=Room deleted"); made = false; await B.waitForSelector("text=This room was deleted"); ok("deleting the room closed it on both phones");
   assert.deepEqual(errs, []); console.log("all passed");
 } catch (e) { console.log("FAILED", e.message, "| toast A:", await A?.textContent("#toast"), "| toast B:", await B?.textContent("#toast").catch(() => ""), errs);
   if (made) { await A.evaluate(() => document.querySelectorAll("dialog[open]").forEach(d => d.close())); await A.click("#b-people").catch(() => {}); await A.click("#end").catch(() => {}); await A.click("#a-yes").catch(() => {}); await A.waitForTimeout(2000); } process.exitCode = 1;

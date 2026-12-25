@@ -56,7 +56,8 @@ async function slots() {
   const free = Math.max(0, s.max - s.open), min = Math.max(1, Math.ceil((Date.parse(s.next_free) - Date.parse(s.now)) / 60000));
   $("sl-text").textContent = free ? `${free} of ${s.max} rooms available, ${mb(s.room_bytes)} each` : `All ${s.max} rooms are in use. One may free up in ${min} min.`;
   $("sl-pips").replaceChildren(...Array.from({ length: s.max }, (_, i) => el("i", i < s.open ? "used" : "")));
-  $("sl-mine").replaceChildren(...s.mine.map(r => { const b = el("button", "", "Back to " + r.name); b.onclick = () => location.hash = r.code; return b; }));
+  $("sl-mine").replaceChildren(...s.mine.map(r => { const w = el("div", "mineroom"), b = el("button", "", "Back to " + r.name); b.onclick = () => location.hash = r.code; w.append(b);
+    if (r.owner) { const d = el("button", "danger", "Delete"); d.onclick = () => deleteRoom(r.id); w.append(d); } return w; }));
   const b = $("create").querySelector(".primary"); $("create").dataset.full = free ? "" : "1"; b.textContent = free ? "Create room" : "No rooms free"; b.disabled = !free;
   $("slots").hidden = false;
 }
@@ -86,7 +87,7 @@ async function route() {
   } catch (e) { over("Couldn't open the room", e.message); }
 }
 function joinError(e) {
-  if (e === "gone") over("This room isn't here", "It may have closed after an hour of quiet, been ended, or the ID is mistyped.");
+  if (e === "gone") over("This room isn't here", "It may have been deleted, or closed after 5 minutes without activity. Or the ID is mistyped.");
   else if (e === "kicked") over("You were removed", "The room's creator removed you from this room.");
   else toast({ bad_password: "Wrong password.", locked: "Too many wrong passwords. Try again in 10 minutes.", full: "This room is full.", name_taken: "Someone here already uses that nickname." }[e] || "Couldn't join.");
 }
@@ -104,7 +105,7 @@ function enter(id, code) {
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "rooms", filter: "id=eq." + id }, () => sync(room))
       .subscribe(s => { room.live = s === "SUBSCRIBED"; if (R === room) sync(room); });
   });
-  room.clock = setInterval(info, 15000);
+  room.clock = setInterval(info, 5000);
   bell(); if (pushOn()) subscribe(room).catch(() => {});
 }
 
@@ -117,7 +118,7 @@ async function sync(room) {
       room.again = false;
       page = await rpc("sync", { p_room: room.id, p_since: room.rev });
       if (R !== room) return;
-      if (page.status === "gone") return over("This room has ended", "Its messages and files are being deleted.");
+      if (page.status === "gone") return over("This room was deleted", "Someone deleted it, or it had no activity for 5 minutes. Its messages and files are gone.");
       if (page.status === "kicked") return joinError("kicked");
       const first = !room.state; room.state = page; room.skew = Date.parse(page.now) - Date.now();
       for (const m of page.messages) { room.msgs.set(m.id, m); room.rev = Math.max(room.rev, m.rev); }
@@ -134,14 +135,16 @@ async function sync(room) {
 function info() {
   if (!R) return;
   if (!R.state) { $("r-info").textContent = R.offline ? "No connection. Retrying…" : "Opening…"; return; }
-  const s = R.state, mins = t => Math.ceil(Math.max(0, Date.parse(t) - Date.now() - R.skew) / 60000), min = mins(s.ends_at), quiet = mins(s.expires_at);
-  const n = s.members.filter(m => !m.kicked).length;
-  $("r-info").textContent = R.offline ? "No connection. Retrying…" : `${n} ${n === 1 ? "person" : "people"}, ${quiet < min && quiet <= 20 ? `closing in ${quiet} min unless someone posts` : `ends in ${min > 90 ? Math.round(min / 60) + " h" : min + " min"}`}`;
+  const s = R.state, secs = Math.max(0, Date.parse(s.expires_at) - Date.now() - R.skew) / 1000, last = s.expires_at === s.ends_at;
+  if (!secs && !R.syncing) sync(R);
+  const n = s.members.filter(m => !m.kicked).length, when = secs > 60 ? Math.ceil(secs / 60) + " min" : Math.ceil(secs / 5) * 5 + " s";
+  $("r-info").textContent = R.offline ? "No connection. Retrying…" : `${n} ${n === 1 ? "person" : "people"}, deletes in ${when}${last ? "" : " if quiet"}`;
+  $("r-info").classList.toggle("soon", secs <= 60);
 }
 
 function draw(changed, first) {
   const s = R.state, log = $("log"), near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-  $("r-name").textContent = s.name;
+  $("r-name").textContent = s.name; $("b-delete").hidden = !s.is_owner;
   const free = Math.max(0, s.limit - s.used), pct = Math.min(100, s.used / s.limit * 100);
   $("s-text").textContent = `${mb(free)} of ${mb(s.limit)} left`; $("s-fill").style.width = pct + "%";
   const track = $("s-fill").parentNode; track.classList.toggle("low", pct > 85); track.setAttribute("aria-valuenow", Math.round(pct));
@@ -267,10 +270,11 @@ async function upload(files) {
     if (f.size > s.limit - s.used) { toast(`${f.name} doesn't fit: ${mb(Math.max(0, s.limit - s.used))} left in this room.`); continue; }
     const row = el("div", "up"), bar = el("progress"), stop = el("button", "", "Cancel"); bar.max = 1; bar.value = 0;
     row.append(el("span", "", f.name), bar, stop); $("ups").append(row);
-    const xhr = new XMLHttpRequest(); room.ups.add(xhr); let id, cancelled = false;
+    const xhr = new XMLHttpRequest(); room.ups.add(xhr); let id, keep, cancelled = false;
     stop.onclick = () => { cancelled = true; xhr.abort(); };
     try {
       const r = await rpc("start_upload", { p_room: room.id, p_name: f.name, p_size: f.size, p_mime: f.type }); id = r.file_id;
+      keep = setInterval(() => rpc("keep_upload", { p_file: id }).catch(() => {}), 60000);
       const session = await signIn();
       if (cancelled || R !== room) throw new Error("Upload cancelled.");
       await new Promise((ok, no) => {
@@ -283,7 +287,7 @@ async function upload(files) {
       });
       const done = await rpc("finish_upload", { p_file: id }); if (done.error) throw new Error(done.error);
     } catch (e) { toast(e.message); if (id) await rpc("cancel_upload", { p_file: id }).then(sweep, () => {}); }
-    finally { room.ups.delete(xhr); row.remove(); if (R === room) await sync(room); }
+    finally { clearInterval(keep); room.ups.delete(xhr); row.remove(); if (R === room) await sync(room); }
   }
 }
 
@@ -320,7 +324,16 @@ $("b-share").onclick = share;
 $("copy").onclick = () => navigator.clipboard.writeText(link()).then(() => toast("Link copied."), () => toast(link()));
 $("native").onclick = () => navigator.share({ title: "Temp Chat", url: link() }).catch(() => {});
 $("b-people").onclick = () => { if (R?.state) { people(); $("d-people").showModal(); } };
-$("end").onclick = async () => { const room = R; if (!await ask("End this room?", "All messages and files are deleted for everyone.", "End room")) return; try { await rpc("end_room", { p_room: room.id }); sweep(); over("Room ended", "Its messages and files are being deleted."); } catch (e) { toast(e.message); } };
+async function deleteRoom(id) {
+  if (!await ask("Delete this room?", "All messages and files are deleted for everyone, right away.", "Delete room")) return;
+  try { await rpc("end_room", { p_room: id }); sweep(); over("Room deleted", "Its messages and files are gone for everyone."); } catch (e) { toast(e.message); }
+}
+$("end").onclick = $("b-delete").onclick = () => deleteRoom(R.id);
+$("leave").onclick = async () => {
+  const room = R, last = room.state.members.filter(p => !p.kicked).length === 1;
+  if (!await ask("Leave this room?", last ? "You're the last one here, so the room and everything in it will be deleted." : "You can come back with the room ID while it's open." + (room.state.is_owner ? " Someone else will take over as creator." : ""), "Leave")) return;
+  try { await rpc("leave_room", { p_room: room.id }); if (last) sweep(); home(); toast(last ? "Room deleted." : "You left the room."); } catch (e) { toast(e.message); }
+};
 addEventListener("hashchange", route); addEventListener("popstate", route);
 document.addEventListener("visibilitychange", () => { if (document.hidden) return; R ? sync(R) : slots(); });
 $("c-nick").value = store.get("nick") || "";

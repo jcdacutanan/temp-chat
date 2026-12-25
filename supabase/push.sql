@@ -74,7 +74,7 @@ begin
       coalesce((select ' sent ' || name from public.files where id = g.file_id), ': ' || left(g.body, 200)),
     'targets', coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth))
       from public.push_subs s join public.members m on m.id = s.member_id
-      where s.room_id = r.id and s.member_id <> g.member_id and not m.kicked), '[]'));
+      where s.room_id = r.id and s.member_id <> g.member_id and not m.kicked and m.left_at is null), '[]'));
 end $$;
 
 create function public.drop_push(p_ids uuid[]) returns void
